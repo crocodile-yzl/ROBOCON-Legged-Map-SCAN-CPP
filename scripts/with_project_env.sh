@@ -2,6 +2,30 @@
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+if (($# == 0)); then
+  printf 'Usage: ./scripts/with_project_env.sh command [args...]\n' >&2
+  exit 2
+fi
+
+# Explicit interpreter mode is shared with the native build script. It permits
+# a regular venv for the simulator/localizer without installing full GLIM.
+if [[ -n "${ROBOCON_CONTROL_PYTHON:-}" ]]; then
+  CONTROL_PYTHON="$ROBOCON_CONTROL_PYTHON"
+  if ! command -v "$CONTROL_PYTHON" >/dev/null 2>&1; then
+    printf 'Python not found: %s\n' "$CONTROL_PYTHON" >&2
+    exit 1
+  fi
+  CONTROL_PYTHON="$("$CONTROL_PYTHON" -c 'import sys; print(sys.executable)')"
+  export PATH="$(dirname "$CONTROL_PYTHON"):$PATH"
+  unset PYTHONHOME
+  "$CONTROL_PYTHON" -c 'import mujoco, numpy, scipy, onnxruntime, PIL'
+  if [[ "$1" == "python" || "$1" == "python3" ]]; then
+    shift
+    exec "$CONTROL_PYTHON" "$@"
+  fi
+  exec "$@"
+fi
+
 ENV_PREFIX="${ROBOCON_ENV_PREFIX:-$ROOT/build/robocon-env}"
 GTSAM_POINTS_PREFIX="${GTSAM_POINTS_INSTALL_PREFIX:-$ROOT/build/glim-conda-deps}"
 if [[ "$ENV_PREFIX" != /* ]]; then
@@ -32,7 +56,7 @@ env_ready() {
   python - <<'PY' >/dev/null 2>&1
 import importlib
 
-for module in ("mujoco", "torch", "onnxruntime"):
+for module in ("mujoco", "onnxruntime"):
     importlib.import_module(module)
 PY
 }

@@ -1,0 +1,30 @@
+{
+  "source_checkpoint": "obb7/weights/best.pt",
+  "source_sha256": "71fb9b7eaf21e79ebb99ffc29aaa86e0d0045ada11412079d6fdce91d55a9b21",
+  "onnx_sha256": "8b87059a2358b1d099cd1f3fd107b106dc16143a4f28a956c330563ea0981575",
+  "export": {
+    "ultralytics": "8.4.106",
+    "format": "onnx",
+    "imgsz": 640,
+    "opset": 12,
+    "dynamic": false,
+    "simplify": false,
+    "nms": false,
+    "half": false,
+    "device": "cpu",
+    "batch": 1
+  },
+  "class_names": {
+    "0": "gj",
+    "1": "sp",
+    "2": "yp",
+    "3": "yq"
+  },
+  "category_mapping": {
+    "gj": "tool",
+    "sp": "food",
+    "yp": "medicine",
+    "yq": "instrument"
+  },
+  "upstream_adapter": "yolo_ros/src/yolo/{obb,utils}.cpp"
+}

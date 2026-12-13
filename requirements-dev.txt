@@ -1,0 +1,2 @@
+-r requirements-native.txt
+PyYAML>=6.0,<7

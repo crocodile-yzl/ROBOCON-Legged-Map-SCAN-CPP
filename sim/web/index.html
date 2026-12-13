@@ -21,7 +21,7 @@
     <div class="head-stats">
       <div class="stat"><span>任务计时</span><b id="timer">00:00.0</b><i id="timerSub">待机</i></div>
       <div class="stat"><span>实时得分</span><b id="score">0</b><i>RULE-BASED</i></div>
-      <div class="stat"><span>载运状态</span><b id="carry">0 / 2</b><i id="carrySub">空载</i></div>
+      <div class="stat"><span>载运状态</span><b id="carry">0 / 1</b><i id="carrySub">空载</i></div>
       <div class="stat"><span>定位状态</span><b id="locState" class="mint">TRACKING</b><i id="locErr">误差 --</i></div>
     </div>
     <div class="head-actions">
@@ -57,7 +57,7 @@
       <section class="card">
         <div class="card-head"><h2>物资分类</h2><span class="tag">CARGO</span></div>
         <div class="legend" id="legend"></div>
-        <p class="hint">双吸盘吸取 · 四关节驱动机械臂 · 200 mm 瓦楞纸箱 ≤ 0.3 kg · 箱体带碰撞</p>
+        <p class="hint">仅右臂任务 · 右下角起逐列 · 抓一个送一个 · 四关节驱动机械臂 · 200 mm 瓦楞纸箱 ≤ 0.3 kg · 箱体带碰撞</p>
       </section>
     </aside>
 
@@ -140,12 +140,12 @@
       </section>
 
       <section class="card depth-card">
-        <div class="card-head"><h2>D435i 深度相机</h2><span class="tag">DEPTH · 10 Hz</span></div>
+        <div class="card-head"><h2>RGB-D 识别相机</h2><span class="tag" id="depthTag">RGB-D · 等待配置</span></div>
         <div class="depth-frame">
-          <img id="depthImage" alt="D435i RGB-D / depth camera" />
+          <img id="depthImage" alt="实际 RGB-D / YOLO 识别相机" />
           <div class="depth-empty" id="depthEmpty">等待深度帧…</div>
         </div>
-        <div class="depth-meta" id="depthMeta">D435i · 87°×58° · 0.3–3.0 m · 等待扫描</div>
+        <div class="depth-meta" id="depthMeta">RGB-D · 等待相机标定与扫描</div>
         <div class="depth-dets" id="depthDets"></div>
       </section>
 

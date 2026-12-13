@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Remove legacy/duplicate GLIM and Python environments.
 #
-# The project uses exactly one Python environment (build/robocon-env) and one
+# Preserve both supported Python setups (.venv and build/robocon-env), plus the
 # CPU-only GLIM chain (glim-upstream + glim-conda-source + glim-conda-deps +
-# glim-conda-runtime + the gtsam_points source/build trees).  Older CUDA,
-# "stable", "-no-cuda" and root-level .venv trees are leftovers from earlier
-# iterations and are safe to remove.
+# glim-conda-runtime + the gtsam_points source/build trees). Only the listed
+# legacy GLIM trees are candidates; review the dry run before using --apply.
 #
 # Usage:
 #   ./scripts/cleanup_envs.sh            # dry run, list what would be removed
@@ -25,6 +24,7 @@ done
 
 PROJECT_ENV="$ROOT/build/robocon-env"
 KEEP=(
+  ".venv"
   "build/robocon-env"
   "build/glim-upstream"
   "build/glim-conda-source"
@@ -35,7 +35,6 @@ KEEP=(
   "build/recordings"
 )
 REMOVE=(
-  ".venv"
   "build/glim-native-env"
   "build/glim-cuda"
   "build/glim-cuda-compat"
@@ -109,4 +108,4 @@ for rel in "${REMOVE[@]}"; do
   fi
 done
 
-printf '\nCleanup complete. Only the project environment and CPU GLIM chain remain.\n'
+printf '\nCleanup complete. Supported Python environments and the CPU GLIM chain were preserved.\n'

@@ -217,21 +217,11 @@ class CargoManager:
         self._collision(cargo, True, held=True)
 
     # --------------------------------------------------------------- delivery
-    def zone_level(self, category: str) -> int:
-        """Number of already settled boxes in a home zone (0 or 1 for scoring)."""
-        cx, cy = HOME[category]
-        level = 0
-        for c in self.cargo:
-            if c.side != 0 or c.category != category:
-                continue
-            p = self.position(c)
-            if math.hypot(p[0] - cx, p[1] - cy) < 0.30 and p[2] < 0.24:
-                level += 1
-        return min(level, 1)
-
     def release(self, category: str, side: int) -> Cargo | None:
         """Release the weld at the box's current pose and let physics settle it."""
-        carried = [c for c in self.cargo if c.side == side and c.category == category]
+        # Side is the physical held handle. category is the commanded target
+        # zone, not a filter over the hidden scoring class.
+        carried = [c for c in self.cargo if c.side == side]
         if not carried:
             return None
         cargo = carried[0]

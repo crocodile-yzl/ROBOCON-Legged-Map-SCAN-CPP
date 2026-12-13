@@ -354,7 +354,13 @@
     if (!p) return;
     const dets = Array.isArray(p.detections) ? p.detections : [];
     const age = p.age == null ? "--" : `${Number(p.age).toFixed(2)} s`;
-    $("#depthMeta").textContent = `D435i · ${p.hz ?? 10} Hz · ${dets.length} 个箱体 · 帧龄 ${age}`;
+    const calibration = config?.perception;
+    const hz = p.hz ?? calibration?.hz ?? "--";
+    $("#depthTag").textContent = `RGB-D · ${hz} Hz`;
+    const fov = calibration?.fov_deg?.join("°×") ?? "--";
+    const range = calibration?.range_m?.join("–") ?? "--";
+    const pitch = calibration?.pitch_deg ?? "--";
+    $("#depthMeta").textContent = `RGB-D · ${fov}° · ${range} m · 下俯 ${pitch}° · ${dets.length} 个箱体 · 帧龄 ${age}`;
     const host = $("#depthDets");
     host.innerHTML = "";
     for (const det of dets.slice(0, 6)) {
@@ -422,8 +428,8 @@
     else { $("#btnStart").textContent = "启动自主任务"; $("#btnMission").textContent = "开始任务"; }
     $("#btnPause").textContent = state.paused ? "继续" : "暂停";
     $("#score").textContent = `${sc.total ?? 0}`;
-    $("#carry").textContent = `${state.stats?.carried ?? 0} / 2`;
-    $("#carrySub").textContent = (state.stats?.carried ?? 0) === 0 ? "空载" : "双吸盘";
+    $("#carry").textContent = `${state.stats?.carried ?? 0} / ${d.carry_limit ?? config.carry_limit ?? 1}`;
+    $("#carrySub").textContent = d.sequence_blocked ? "顺序任务停止 · 请重置" : `右臂 · ${d.current_target == null ? "序列完成" : `当前 #${d.current_target}`} · 抓一个送一个`;
     const locEl = $("#locState");
     const glim = loc.glim_status || {};
     const hasGlimPose = Boolean(glim.ready && loc.glim_valid && loc.glim_pose);

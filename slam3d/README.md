@@ -1,23 +1,37 @@
-# GLIM 3D SLAM Integration
+# Optional GLIM 3D SLAM Integration
 
-This directory contains the native 3D SLAM backend and its MuJoCo sensor adapter.
-Autonomous logistics and obstacle navigation use fresh GLIM poses. The older
-2D localizer remains available for comparison telemetry, but it is not a silent
-control fallback: autonomous motion stops until GLIM initializes and whenever
-its latest pose is more than 0.75 simulated seconds old.
+This directory contains the CPU GLIM backend and its MuJoCo sensor adapter.
+GLIM is optional: the supported Python 3.12 venv setup in the
+[project README](../README.md) can run the simulator with the localizer estimate.
+Choose the navigation source explicitly:
 
-## Build
+| Flag | Behavior |
+| --- | --- |
+| `--nav-source auto` | Prefer available GLIM; otherwise use the localizer estimate |
+| `--nav-source glim` | Require valid GLIM poses; autonomous control stops while initialization or stale/invalid poses prevent use |
+| `--nav-source localizer` | Use the localizer estimate |
 
-The setup workflow creates a single Conda environment under `build/robocon-env/`,
-fetches fixed GLIM and `gtsam_points` revisions, builds the CPU modules, checks all
-runtime libraries, and runs a sensor replay:
+Current launch, truth-debug flags, XY calibration and RViz instructions are in the
+[run guide](../docs/running.md). The current mission is right-arm, single-box ground
+placement; older dual-arm/stacking results are historical records.
+
+## Build the complete CPU GLIM environment
+
+Commands below run from the repository root with Miniforge or Miniconda available.
+This optional route prepares the Conda environment at `build/robocon-env/`, fetches
+fixed GLIM and `gtsam_points` revisions, builds CPU modules, checks runtime libraries
+and runs a sensor replay. It is separate from the minimum venv setup.
 
 ```bash
+# Select the complete Conda setup instead of an explicit venv interpreter.
+unset ROBOCON_CONTROL_PYTHON
 ./scripts/setup_env.sh
+./scripts/with_project_env.sh ./slam3d/validate_glim.sh
+./run_sim.sh --nav-source glim --autostart
 ```
 
 Build output stays under the ignored `build/` directory. To build individual
-components, activate the single Conda environment through the project wrapper:
+components through this Conda route, keep `ROBOCON_CONTROL_PYTHON` unset:
 
 ```bash
 ./scripts/with_project_env.sh ./scripts/build_gtsam_points_cpu.sh
@@ -27,60 +41,53 @@ GLIM_BUILD_DIR=build/glim-conda-runtime \
   ./scripts/with_project_env.sh ./slam3d/validate_glim.sh
 ```
 
-The complete Conda package set is described by `native-environment.yml`. The
-compiler uses the glibc 2.28 sysroot for broad Linux binary compatibility. The build sets `BUILD_WITH_CUDA=OFF` and
-disables the optional GLIM viewer and OpenCV. ROS 2 is not required to build
-the GLIM core.
+The Conda package set is described by [native-environment.yml](native-environment.yml).
+That toolchain uses a glibc 2.28 sysroot. The build sets `BUILD_WITH_CUDA=OFF` and
+disables the optional GLIM viewer and OpenCV. ROS 2 is not required to build the
+GLIM core. These settings do not establish validation on every Linux distribution.
 
-## Runtime Sensor Bridge
+To return to the supported local venv interpreter, set
+`export ROBOCON_CONTROL_PYTHON="$PWD/.venv/bin/python"` and rebuild the native control
+extension with that interpreter before launching. A venv is not a legacy directory
+to remove. Keep local environment/build outputs outside version control; this guide
+provides no automatic deletion step.
 
-MuJoCo emits a 16-beam, 10 Hz 3D ray-cast scan with per-point acquisition
-times, plus 500 Hz accelerometer/gyro samples from a shared sensor site. The
-default `balanced` profile uses 20,000 rays per frame and the current field
-produces about 8,000 returned points per frame. `high_fidelity` raises the
-budget to 70,400 rays per frame for sensor-load tests. The ray budget is
-higher than the returned point count because many rays miss the field
-geometry. Azimuths use a deterministic low-repetition sequence to approximate
-the Mid-360 non-repetitive scan pattern.
-The Python adapter batches them into a bounded queue;
-`mujoco_glim_bridge` performs
-GLIM preprocessing, CPU GICP/IMU odometry, asynchronous submap generation, and
-CPU GICP pose-graph loop matching outside the physics thread. GLIM poses and ground-truth
-errors are published separately; ground truth is never sent into the estimator.
+## Runtime sensor bridge
 
-Navigation consumes the aligned GLIM XY/yaw pose. GLIM's arbitrary initial map
-frame is aligned to the selected MuJoCo spawn pose; ground truth is used only
-for error telemetry and is never sent to the estimator. Reset restarts GLIM and
-isolates old asynchronous pose records by generation. The existing path-stall
+MuJoCo emits a 10 Hz 3D ray-cast scan with per-point acquisition times and 500 Hz
+accelerometer/gyro samples from a shared sensor site. The default `balanced`
+profile uses 20,000 rays per frame; `high_fidelity` raises the budget to 70,400 rays
+for sensor-load tests. The ray budget exceeds the returned point count because
+many rays miss the field. Azimuths use a deterministic low-repetition sequence to
+approximate the Mid-360 non-repetitive scan pattern.
+
+The Python adapter batches scans and IMU samples into a bounded queue.
+`mujoco_glim_bridge` performs GLIM preprocessing, CPU GICP/IMU odometry,
+asynchronous submap generation and CPU GICP pose-graph loop matching outside the
+physics thread. Simulation truth is separate from the scan/IMU estimator input.
+When GLIM is selected, navigation consumes its aligned XY/yaw pose; reset restarts
+the bridge and isolates old asynchronous records by generation. Path-stall
 detection and bounded replanning remain enabled.
 
 ## Verification
 
-From the repository root, run the CPU module smoke check and sensor replay
-with the project Conda environment activated:
+From the repository root, with the complete Conda route selected:
 
 ```bash
+unset ROBOCON_CONTROL_PYTHON
 ./scripts/with_project_env.sh ./slam3d/validate_glim.sh
 ./scripts/with_project_env.sh python slam3d/replay_mujoco.py --duration 24
 ```
 
-The replay advances simulation faster than real time. Use it to check the
-sensor format and estimator output, not as a real-time throughput benchmark.
-The full environment setup, run procedure, telemetry checks, and most recent
-end-to-end result are documented in [the reproduction guide](../sim/docs/reproduction.md).
+The replay advances simulation faster than real time. It checks sensor format and
+estimator output, not real-time throughput or the complete logistics mission.
+The current native-control test and real-model application check are documented in
+[the C++ guide](../docs/cpp-control.md).
 
+## Historical diagnostics
 
-## Environment cleanup
-
-The project uses one Conda prefix, `build/robocon-env`, and one CPU GLIM chain
-under `build/`.  Legacy CUDA, `-stable`, `-no-cuda` and root `.venv` trees can
-be inspected and removed with:
-
-```bash
-./scripts/cleanup_envs.sh
-./scripts/cleanup_envs.sh --apply
-```
-
-`./scripts/with_project_env.sh` removes an inherited `VIRTUAL_ENV` from
-`PATH`, puts the project prefix first and verifies `sys.prefix`, so a stale
-activated environment is never mixed with the project prefix.
+Older environment details, web telemetry investigations and end-to-end scores are
+retained in [the historical reproduction record](../docs/reproduction.md). Their
+single-environment assumptions, diagnostic-only localizer descriptions,
+dual-arm/stacking flows and measured scores refer to earlier versions. Use the
+current run guide for source selection and mission behavior.

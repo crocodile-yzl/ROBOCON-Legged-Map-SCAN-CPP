@@ -1,8 +1,21 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-*/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+*.swo
 *.log
 /build/
+/build
 
 # Generated compact MuJoCo model for the browser renderer.
 /sim/assets/scene.mjb
@@ -16,3 +29,20 @@ MUJOCO_LOG.TXT
 
 # Local editor settings (absolute CMake/build paths).
 .vscode/
+
+# Local scratch, archived logs and workspace organization backups.
+/work/
+
+# Copy-local native control build products and downloaded archives.
+/native/build/
+/native/_deps/*.whl
+/native/_deps/ort/*.nupkg
+/sim/_control_native*.so
+
+# Keep .obj files: they are required robot meshes, not compiler products.
+# Keep native/_deps headers, CMake metadata and upstream license notices.
+/dist/
+/*.egg-info/
+/compile_commands.json
+.env
+.env.local

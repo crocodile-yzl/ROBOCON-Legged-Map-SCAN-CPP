@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import pathlib
 import re
+import math
 
 from .config import (
     ARM_CUP_OFFSET, ARM_CUP_RADIUS, ARM_LINK_FORE, ARM_LINK_UPPER,
-    ARM_SHOULDER, CARGO_MASS,
+    ARM_SHOULDER, CARGO_MASS, CAMERA_OFFSET, CAMERA_PITCH,
 )
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -115,11 +116,11 @@ def _arms_fragment() -> str:
             <geom name="arm_{tag}_cup_base_geom" type="cylinder" size="0.028 0.008"
                   pos="0 0 -0.010" rgba="0.10 0.11 0.13 1" contype="32" conaffinity="5"/>
             <geom name="arm_{tag}_cup_rim_geom" type="cylinder" size="{ARM_CUP_RADIUS:.4f} 0.005"
-                  pos="0 0 -0.026" rgba="0.035 0.040 0.045 1" contype="32" conaffinity="5"/>
+                  pos="0 0 -0.095" rgba="0.035 0.040 0.045 1" contype="32" conaffinity="5"/>
             <geom name="arm_{tag}_cup_stem_geom" type="cylinder" size="0.010 0.022"
-                  pos="0 0 -0.052" rgba="0.20 0.22 0.25 1" contype="32" conaffinity="5"/>
+                  pos="0 0 -0.040" rgba="0.20 0.22 0.25 1" contype="32" conaffinity="5"/>
             <geom name="arm_{tag}_cup_bellows_geom" type="cylinder" size="0.016 0.014"
-                  pos="0 0 -0.086" rgba="0.12 0.13 0.15 1" contype="32" conaffinity="5"/>
+                  pos="0 0 -0.076" rgba="0.12 0.13 0.15 1" contype="32" conaffinity="5"/>
             <site name="arm_{tag}_cup_site" pos="0 0 -{ARM_CUP_OFFSET:.4f}" size="0.008"
                   rgba="0 0 0 0"/>
           </body>
@@ -190,7 +191,17 @@ def build() -> pathlib.Path:
         '    <material name="field_material" texture="field_checker" texuniform="true" '
         'texrepeat="12 6" reflectance="0.04"/>\n'
     )
-    field = field.replace('</asset>', floor_assets + robot_assets + '\n  </asset>', 1)
+    # Original icon PNGs copied from ROBOCON-Go2-Map, one per category.
+    # MuJoCo boxes map the full texture onto each face of the 200 mm cube.
+    label_assets = "".join(
+        f'    <texture name="box_label_{category}" type="2d" '
+        f'file="labels/{category}.png" />\n'
+        f'    <material name="box_label_{category}_mat" '
+        f'texture="box_label_{category}" texrepeat="1 1" texuniform="false" />\n'
+        for category in CATEGORIES
+    )
+    field = field.replace(
+        '</asset>', floor_assets + label_assets + robot_assets + '\n  </asset>', 1)
 
     # Cargo boxes.  Collision flags are explicit because the robot default class
     # only covers robot geoms.
@@ -203,7 +214,10 @@ def build() -> pathlib.Path:
             f'    <body name="block_{i}" pos="{x} {y} 0.101">'
             f'<freejoint name="block_{i}_joint"/>'
             f'<geom name="block_{i}_geom" type="box" size="0.1 0.1 0.1" '
-            f'rgba="{CATEGORY_COLORS[category]}" mass="{CARGO_MASS:.3f}" '
+            # MuJoCo multiplies texture RGB by geom RGBA.  A category tint
+            # would colour the white paper too and hide the label at a distance.
+            f'rgba="1 1 1 1" '
+            f'material="box_label_{category}_mat" mass="{CARGO_MASS:.3f}" '
             f'friction="1.2 0.02 0.001" contype="5" conaffinity="15"/></body>'
         )
     # The arm roots must live inside base_link, not in the worldbody.
@@ -212,9 +226,15 @@ def build() -> pathlib.Path:
         raise RuntimeError("robot worldbody has no base_link closing tag")
     # Visual depth-camera pod.  It is non-colliding and lives inside
     # base_link so the browser's dynamic-body path follows the robot.
+    # Lens is in front of the housing, never inside its rendered geometry.
+    pod_pos = (CAMERA_OFFSET[0] - .012 * math.cos(CAMERA_PITCH),
+               CAMERA_OFFSET[1], CAMERA_OFFSET[2] + .012 * math.sin(CAMERA_PITCH))
+    pod_quat = (math.cos(CAMERA_PITCH / 2), 0., math.sin(CAMERA_PITCH / 2), 0.)
     camera_pod = (
         '    <geom name="perception_camera_geom" type="box" '
-        'size="0.045 0.0125 0.0125" pos="0.06 0 0.26" '
+        'size="0.008 0.045 0.0125" '
+        f'pos="{" ".join(f"{v:.12g}" for v in pod_pos)}" '
+        f'quat="{" ".join(f"{v:.12g}" for v in pod_quat)}" '
         'rgba="0.06 0.07 0.09 1" contype="0" conaffinity="0"/>'
     )
     robot_with_arms = (
@@ -231,23 +251,30 @@ def build() -> pathlib.Path:
         '<gyro name="imu_gyro" site="imu_lidar_site"/></sensor>\n'
         f'<equality>{_grasp_equalites_fragment()}</equality>\n</mujoco>', 1)
 
-    # Cinematic viewport and lighting for the WebUI.
+    # Flat viewport for the simulator: one non-shadowing directional light,
+    # no shadow map, no specular highlights, no haze and no fog.
     field = re.sub(
         r'<global azimuth="[^"]*" elevation="[^"]*" />',
         '<global azimuth="-130" elevation="-20" offwidth="1600" offheight="900"/>',
         field, count=1)
+    field = re.sub(r'<quality [^>]*/>',
+                   '<quality shadowsize="0" offsamples="1"/>', field, count=1)
     if '<quality ' not in field:
         field = field.replace(
             '<visual>\n',
-            '<visual>\n    <quality shadowsize="8192" offsamples="4"/>\n', 1)
-    field = field.replace(
-        '<light pos="0 0 8" directional="true" dir="0 0 -1"/>',
-        '<light pos="6 0 8" directional="true" dir="0 0 -1" diffuse="0.75 0.75 0.75" castshadow="true"/>'
-        '<light pos="-6 4 6" directional="true" dir="0 0 -1" diffuse="0.22 0.25 0.30"/>', 1)
+            '<visual>\n    <quality shadowsize="0" offsamples="1"/>\n', 1)
+    field = re.sub(r'<rgba haze="[^"]*" />', '<rgba haze="0 0 0 0" />', field, count=1)
+    field = re.sub(r'<map fogstart="[^"]*" fogend="[^"]*" />',
+                   '<map fogstart="1000" fogend="2000" />', field, count=1)
+    field = re.sub(
+        r'<light[^>]*/>',
+        '<light pos="0 0 8" directional="true" dir="0 0 -1" '
+        'diffuse="0.80 0.80 0.80" specular="0 0 0"/>', field, count=1)
+    field = field.replace('reflectance="0.15"', 'reflectance="0"')
+    field = field.replace('reflectance="0.04"', 'reflectance="0"')
     field = field.replace(
         '<texture name="terrain_checker" type="2d" builtin="checker" mark="edge" rgb1="0.08 0.20 0.38" rgb2="0.24 0.50 0.78" markrgb="0.86 0.93 1.0" width="300" height="300" />',
         '<texture name="terrain_checker" type="2d" builtin="checker" mark="edge" rgb1="0.045 0.065 0.10" rgb2="0.075 0.11 0.16" markrgb="0.20 0.30 0.42" width="300" height="300" />', 1)
-    field = field.replace('<map fogstart="15.565" fogend="50.94" />', '<map fogstart="22" fogend="70" />', 1)
 
     for floor_name in ("arena", "extra_area_floor"):
         pattern = re.compile(rf'(<geom name="{floor_name}".*?)(/?>)', re.S)
@@ -262,8 +289,7 @@ def build() -> pathlib.Path:
         field = pattern.sub(_floor_mat, field, count=1)
     field = field.replace('rgba="1.0 0.55 0.0 1"', 'rgba="0.58 0.30 0.06 1"')
     field = field.replace('<headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0" />',
-                          '<headlight diffuse="0.46 0.46 0.46" ambient="0.17 0.17 0.17" specular="0.04 0.04 0.04" />')
-    field = field.replace('diffuse="0.75 0.75 0.75" castshadow="true"', 'diffuse="0.55 0.55 0.55" castshadow="true"')
+                          '<headlight diffuse="0.62 0.62 0.62" ambient="0.36 0.36 0.36" specular="0 0 0" />')
 
     # Collision bits: bit 1 = field/walls, bit 2 = robot, bit 4 = cargo.  The
     # floors participate in all three masks; cargo boxes collide with the
@@ -280,6 +306,37 @@ def build() -> pathlib.Path:
     field = "\n".join(line.rstrip() for line in field.splitlines()) + "\n"
     SCENE.write_text(field, encoding="utf-8")
     return SCENE
+
+
+def apply_flat_lighting(model) -> None:
+    """Force flat, shadow-free rendering on an already compiled MjModel.
+
+    ``scene.xml`` already requests this, but a stale compiled scene (or a
+    model loaded from ``scene.mjb``) could still carry a shadow map and
+    specular highlights.  Setting the fields at runtime keeps every entry
+    point (native viewer, legacy web viewer, WASM export) identical.
+    """
+    try:
+        model.vis.quality.shadowsize = 0
+        model.vis.quality.offsamples = 1
+    except AttributeError:  # pragma: no cover - older MuJoCo
+        pass
+    try:
+        for i in range(model.nlight):
+            model.light_castshadow[i] = 0
+    except AttributeError:  # pragma: no cover
+        pass
+    try:
+        model.vis.headlight.specular[:] = 0.0
+        model.vis.headlight.ambient[:] = 0.36
+        model.vis.headlight.diffuse[:] = 0.62
+    except AttributeError:  # pragma: no cover
+        pass
+    try:
+        model.vis.map.fogstart = 1000.0
+        model.vis.map.fogend = 2000.0
+    except AttributeError:  # pragma: no cover
+        pass
 
 
 if __name__ == "__main__":

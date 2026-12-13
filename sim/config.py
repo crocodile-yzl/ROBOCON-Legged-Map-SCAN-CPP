@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import math
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -71,7 +72,10 @@ OBSTACLE_ROUTE = [
 OBSTACLE_CHECKPOINT_RADIUS = 0.62
 
 MISSION_SECONDS = 180.0
-CARRY_LIMIT = 2
+# Autonomous logistics uses only the right suction arm, one box per trip.
+# This policy is fixed: legacy ROBOCON_CARRY_LIMIT cannot re-enable pairing.
+MISSION_ARM_SIDE = -1
+CARRY_LIMIT = 1
 ROBOT_RADIUS = 0.30
 
 # Rule book (V2.0, section 3.2): each cargo box is a 200 mm cube made of
@@ -81,6 +85,42 @@ ROBOT_RADIUS = 0.30
 # other; they are only made non-colliding while a gripper holds them.
 CARGO_MASS = 0.30
 CARGO_HALF_SIZE = 0.10
+
+# Fixed standing calibration for body-frame grasping, in meters. The .34 m
+# spawn height is not the settled stance height. Camera alignment changes XY
+# only; neither camera depth nor live base truth adjusts this parameter.
+ARM_PICK_BASE_HEIGHT = 0.260
+# Fixed ground-box center in the body frame; map/camera Z cannot change it.
+ARM_PICK_BODY_CENTER_Z = CARGO_HALF_SIZE + 0.001 - ARM_PICK_BASE_HEIGHT
+VISION_NOMINAL_BASE_HEIGHT = ARM_PICK_BASE_HEIGHT
+VISION_MAX_AGE = 0.8
+VISION_ZONE_MIN_COVERAGE = 0.85
+
+# Shared pinhole/installation calibration. Keep this module stdlib-only so
+# ROS Python 3.10 can read it without loading MuJoCo/ONNX dependencies.
+# Optical center ahead of the front thigh roots (x=0.191m), pitched down.
+CAMERA_OFFSET = (0.23, 0.0, 0.04)
+CAMERA_PITCH = math.radians(20.0)
+CAMERA_FOV_Y = math.radians(58.0)
+CAMERA_WIDTH = 640
+CAMERA_HEIGHT = 360
+CAMERA_FOV_X = 2 * math.atan(math.tan(CAMERA_FOV_Y / 2) * CAMERA_WIDTH / CAMERA_HEIGHT)
+CAMERA_RANGE = 3.0
+PERCEPTION_HZ = 5.0
+ZONE_OBSERVE_STAND_OFFSET = 0.715
+# Pixel-area proxy, validated at the observation station; not visible ground fraction.
+PLACE_PATCH_MIN_COVERAGE = 0.45
+PLACE_PATCH_MAX_ERROR = 0.14
+PLACE_PATCH_ALIGN = 0.015
+PLACE_PATCH_CONSISTENCY = 0.030
+PLACE_PATCH_TIMEOUT = 6.0
+PLACE_HEADING_TOLERANCE = 0.10
+PLACE_HEADING_RATE_LIMIT = 0.55
+PLACE_RETREAT_SECONDS = 0.8
+DEBUG_LIFT_MIN_RISE = 0.10
+DEBUG_LIFT_HOLD = 0.50
+DEBUG_LIFT_MAX_SLIP = 0.004
+BOX_OBSERVE_STAND_OFFSET = 0.65
 
 # Two joint-driven arms with suction cups.  Every joint is a single-axis
 # hinge with a position actuator; the root of each arm is rigidly attached to
@@ -101,12 +141,12 @@ ARM_READY_JOINTS = (0.00, -1.50, 1.30)  # yaw, shoulder, elbow (wrist = -(sum))
 ARM_READY_YAW = 0.45                     # 收臂时向外张开的角度 (rad)
 ARM_JOINT_RATE = 4.0                     # rad/s target slew
 ARM_CARRY_BOX = (0.24, 0.30, 0.24)       # body-frame box centre while carried
-ARM_PICK_STAND_OFFSET = 0.42             # box is 0.42 m ahead of the base
-ARM_PICK_SIDE_OFFSET = 0.28              # box is 0.28 m to the arm flank
-# 0.44/0.30 keeps the quadruped's body and swinging feet further from the
-# 200 mm home-zone boxes; the compact arm still reaches the top.
-ARM_PLACE_STAND_OFFSET = 0.44
-ARM_PLACE_SIDE_OFFSET = 0.30
+ARM_PICK_STAND_OFFSET = 0.48             # front camera sees both arm workspaces
+ARM_PICK_SIDE_OFFSET = 0.18
+# .715m observation -> .465m placement uses the original .25m memory bound.
+ARM_PLACE_STAND_OFFSET = 0.465
+ARM_PLACE_SIDE_OFFSET = 0.18
+ARM_PLACE_FORWARD_BACKOFF = 0.030  # Pull only the frozen placement target toward the body.
 # 吸盘必须真正贴到箱顶再吸附；3 cm 的旧容差会让箱子悬空 2 cm，释放时掉落。
 # 落箱后的竖直抬升必须留在紧凑臂可达范围内，并在收臂完成后才允许底盘移动。
 ARM_REACH_TOLERANCE = 0.006
@@ -154,45 +194,22 @@ CAMERA_PRESETS = {
 # Static decision tree shown in the dashboard.  ``path`` from the live
 # controller is a list of these ids.
 TREE = {
-    "id": "root",
-    "label": "任务选择",
-    "hint": "每 200 ms 评估一次",
+    "id": "root", "label": "右臂逐列搬运", "hint": "右列由下到上，再向左逐列；抓一个送一个",
     "children": [
-        {
-            "id": "guard",
-            "label": "安全 / 时间守卫",
-            "hint": "跌倒或剩余时间不足？",
-            "children": [
-                {"id": "recover", "label": "恢复姿态", "leaf": True},
-                {"id": "return", "label": "返回启动区", "leaf": True},
-            ],
-        },
-        {
-            "id": "full",
-            "label": "载运数 = 2 ?",
-            "hint": "一次最多携带两个物块",
-            "children": [
-                {"id": "deliver", "label": "前往对应归位区投放", "leaf": True},
-                {
-                    "id": "pair",
-                    "label": "有同类别待运箱 ?",
-                    "hint": "优先配对以形成叠放",
-                    "children": [
-                        {"id": "pick_same", "label": "搬运同类别第二箱", "leaf": True},
-                        {"id": "deliver_one", "label": "先投放单箱", "leaf": True},
-                    ],
-                },
-            ],
-        },
-        {
-            "id": "empty",
-            "label": "场上有待运箱 ?",
-            "hint": "读取定位与库存状态",
-            "children": [
-                {"id": "pick_new", "label": "选择最优类别并取箱", "leaf": True},
-                {"id": "done", "label": "任务完成 · 返回", "leaf": True},
-            ],
-        },
+        {"id": "guard", "label": "安全 / 时间守卫", "children": [
+            {"id": "recover", "label": "恢复姿态", "leaf": True},
+            {"id": "return", "label": "返回启动区", "leaf": True},
+            {"id": "blocked", "label": "序列失败 · 等待重置", "leaf": True},
+        ]},
+        {"id": "full", "label": "右臂持有 1 箱？", "children": [
+            {"id": "deliver", "label": "立即送至识别类别归位区", "leaf": True},
+            {"id": "wait", "label": "持箱类别未知 · 原地等待", "leaf": True},
+        ]},
+        {"id": "empty", "label": "仅处理当前顺序箱", "children": [
+            {"id": "observe", "label": "只观察当前箱", "leaf": True},
+            {"id": "pick_new", "label": "右臂抓取当前箱", "leaf": True},
+            {"id": "done", "label": "序列完成 · 返回", "leaf": True},
+        ]},
     ],
 }
 

@@ -1,6 +1,6 @@
 /* MuJoCo WASM + Three.js viewport.
  *
- * Physics, the TorchScript locomotion policy and GLIM stay in the Python
+ * Physics, the ONNX locomotion policy and GLIM stay in the simulator process
  * process.  This module only receives a ~0.5 kB pose packet (qpos + mocap),
  * runs MuJoCo forward kinematics inside WebAssembly, and renders the resulting
  * geom poses with Three.js.  The same compiled MJB as the simulator is used,

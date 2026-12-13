@@ -35,17 +35,14 @@ printf '\nChecking Python simulator dependencies...\n'
 ./scripts/with_project_env.sh python - <<'PY'
 import importlib
 
-for module in ("mujoco", "numpy", "PIL", "scipy", "torch", "onnxruntime", "imageio_ffmpeg"):
+for module in ("mujoco", "numpy", "PIL", "scipy", "onnxruntime", "imageio_ffmpeg"):
     importlib.import_module(module)
 
 import mujoco
-import torch
-
-if torch.version.cuda is not None:
-    raise RuntimeError("CPU-only PyTorch is required, but CUDA is available")
+import onnxruntime
 
 print(f"MuJoCo {mujoco.__version__}")
-print(f"PyTorch {torch.__version__} (policy inference runs on CPU)")
+print(f"ONNX Runtime {onnxruntime.__version__}")
 PY
 
 if [[ "$MODE" == "python-only" ]]; then

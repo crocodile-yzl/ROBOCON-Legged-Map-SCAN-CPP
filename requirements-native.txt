@@ -1,0 +1,8 @@
+# Tested Python 3.12 runtime for C++ control, RGB-D and the 2-D localizer.
+# Rebuild the extension when changing MuJoCo or ONNX Runtime.
+mujoco==3.17.0
+onnxruntime==1.32.0
+numpy==2.5.5
+scipy==1.18.1
+Pillow==11.3.0
+imageio-ffmpeg==0.8.2
